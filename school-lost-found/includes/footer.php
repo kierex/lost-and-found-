@@ -39,13 +39,26 @@
                     <li style="display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-location-dot" style="color:#475569;width:14px;"></i> Student Services, Main Building</li>
                     <li style="display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-phone" style="color:#475569;width:14px;"></i> (555) 000-1234</li>
                     <li style="display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-envelope" style="color:#475569;width:14px;"></i> lostandfound@school.edu</li>
-                    <li style="display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-clock" style="color:#475569;width:14px;"></i> Mon–Fri, 8am–5pm</li>
+                    <li style="display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-clock" style="color:#475569;width:14px;"></i> Mon&ndash;Fri, 8am&ndash;5pm</li>
                 </ul>
             </div>
         </div>
+
         <hr class="footer-divider">
-        <div style="display:flex;align-items:center;justify-content:space-between;font-size:.82rem;">
+
+        <!-- Bottom row -->
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;font-size:.82rem;">
             <span>&copy; <?= date('Y') ?> SchoolFind. All rights reserved.</span>
+
+            <!-- Developer credit -->
+            <div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.05);border:1px solid #1e293b;border-radius:99px;padding:5px 14px;">
+                <i class="fa-solid fa-code" style="color:#60a5fa;font-size:.8rem;"></i>
+                <span style="color:#94a3b8;">Developed by</span>
+                <strong style="color:#e2e8f0;font-weight:700;letter-spacing:.01em;">Vernie Esgana</strong>
+                <span style="color:#475569;">|</span>
+                <span style="color:#60a5fa;font-weight:600;">BSIT 3 NORTH</span>
+            </div>
+
             <div style="display:flex;gap:16px;">
                 <a href="#">Privacy Policy</a>
                 <a href="#">Terms of Use</a>
@@ -58,5 +71,15 @@
 <!-- JS -->
 <script src="<?= SITE_URL ?>/js/script.js"></script>
 <?= isset($extraScripts) ? $extraScripts : '' ?>
+
+<!-- Notification polling: start for logged-in students -->
+<?php if (isLoggedIn()): ?>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof startNotifPolling === 'function') startNotifPolling('user');
+});
+</script>
+<?php endif; ?>
+
 </body>
 </html>

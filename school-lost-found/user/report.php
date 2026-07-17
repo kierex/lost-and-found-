@@ -7,12 +7,12 @@ $msg = $err = '';
 $defaultType = isset($_GET['type']) && $_GET['type'] === 'found' ? 'found' : 'lost';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $type     = sanitize($conn, $_POST['type']        ?? 'lost');
-    $cat      = (int)($_POST['category_id']           ?? 0);
-    $title    = sanitize($conn, $_POST['title']       ?? '');
-    $desc     = sanitize($conn, $_POST['description'] ?? '');
-    $loc      = sanitize($conn, $_POST['location']    ?? '');
-    $date     = sanitize($conn, $_POST['date_occurred'] ?? '');
+    $type  = sanitize($conn, $_POST['type']          ?? 'lost');
+    $cat   = (int)($_POST['category_id']             ?? 0);
+    $title = sanitize($conn, $_POST['title']         ?? '');
+    $desc  = sanitize($conn, $_POST['description']   ?? '');
+    $loc   = sanitize($conn, $_POST['location']      ?? '');
+    $date  = sanitize($conn, $_POST['date_occurred'] ?? '');
 
     if (!$title || !$cat) {
         $err = 'Please fill in all required fields.';
@@ -33,16 +33,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         if (!$err) {
-            $conn->query("INSERT INTO items (user_id, category_id, type, title, description, location, date_occurred, image, status)
-                VALUES ($uid, $cat, '$type', '$title', '$desc', '$loc', " . ($date ? "'$date'" : 'NULL') . ", '$image', 'pending')");
+            $conn->query(
+                "INSERT INTO items (user_id, category_id, type, title, description, location, date_occurred, image, status)
+                 VALUES ($uid, $cat, '$type', '$title', '$desc', '$loc', " . ($date ? "'$date'" : 'NULL') . ", '$image', 'pending')"
+            );
             $newId = $conn->insert_id;
+
+            // Notify all admins about the new submission
+            $reporter = htmlspecialchars($_SESSION['user_name'], ENT_QUOTES, 'UTF-8');
+            $typeLabel = ucfirst($type);
+            notifyAdmin(
+                $conn,
+                "New {$typeLabel} Item Submitted",
+                "{$reporter} reported: " . stripslashes($_POST['title']),
+                SITE_URL . '/admin/items.php?action=edit&id=' . $newId
+            );
+
             $_SESSION['flash'] = ['type'=>'success','msg'=>'Your report has been submitted and is pending admin review.'];
             redirect(SITE_URL . '/item.php?id=' . $newId);
         }
     }
 }
 
-$cats = $conn->query("SELECT * FROM categories ORDER BY name");
+$cats      = $conn->query("SELECT * FROM categories ORDER BY name");
 $pageTitle = 'Report an Item';
 include '../includes/header.php';
 include '../includes/navbar.php';
@@ -103,7 +116,9 @@ include '../includes/navbar.php';
 
             <div style="margin-bottom:16px;">
                 <label class="form-label-custom">Description</label>
-                <textarea name="description" class="form-control-custom" rows="4" placeholder="Describe the item — color, brand, size, distinguishing features, serial number…" data-maxlen="1000" id="desc_field"><?= htmlspecialchars($_POST['description'] ?? '') ?></textarea>
+                <textarea name="description" class="form-control-custom" rows="4"
+                    placeholder="Describe the item — color, brand, size, distinguishing features…"
+                    data-maxlen="1000" id="desc_field"><?= htmlspecialchars($_POST['description'] ?? '') ?></textarea>
                 <div style="text-align:right;font-size:.78rem;color:#94a3b8;margin-top:4px;" id="desc_field_count"></div>
             </div>
 
@@ -160,7 +175,7 @@ document.querySelectorAll('.type-radio').forEach(function(radio) {
             card.style.background  = '#fff';
             card.querySelector('i').style.color = '#94a3b8';
         });
-        var card = this.nextElementSibling;
+        var card   = this.nextElementSibling;
         var isLost = this.value === 'lost';
         card.style.borderColor = isLost ? '#2563eb' : '#16a34a';
         card.style.background  = isLost ? '#eff6ff' : '#f0fdf4';

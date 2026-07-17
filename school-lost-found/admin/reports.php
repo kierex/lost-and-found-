@@ -2,7 +2,7 @@
 require_once '../config.php';
 if (!isAdminLoggedIn()) redirect(SITE_URL . '/admin/login.php');
 
-// Aggregate stats
+// Stats
 $totalItems    = $conn->query("SELECT COUNT(*) AS c FROM items")->fetch_assoc()['c'];
 $totalLost     = $conn->query("SELECT COUNT(*) AS c FROM items WHERE type='lost'")->fetch_assoc()['c'];
 $totalFound    = $conn->query("SELECT COUNT(*) AS c FROM items WHERE type='found'")->fetch_assoc()['c'];
@@ -11,29 +11,74 @@ $totalPending  = $conn->query("SELECT COUNT(*) AS c FROM items WHERE status='pen
 $totalClaims   = $conn->query("SELECT COUNT(*) AS c FROM claims")->fetch_assoc()['c'];
 $pendingClaims = $conn->query("SELECT COUNT(*) AS c FROM claims WHERE status='pending'")->fetch_assoc()['c'];
 
-// By category
+// Categories
 $catStats = $conn->query("SELECT c.name, c.icon, COUNT(i.id) AS total FROM categories c LEFT JOIN items i ON i.category_id=c.id GROUP BY c.id ORDER BY total DESC");
 
-// Claims
-$claims = $conn->query("SELECT cl.*, i.title AS item_title, i.type AS item_type, u.name AS claimant_name, u.email AS claimant_email
-    FROM claims cl JOIN items i ON i.id=cl.item_id JOIN users u ON u.id=cl.claimant_id ORDER BY cl.created_at DESC LIMIT 20");
+// Claims list
+$claims = $conn->query(
+    "SELECT cl.*, i.title AS item_title, i.type AS item_type, i.id AS item_id,
+            u.name AS claimant_name, u.email AS claimant_email
+     FROM claims cl
+     JOIN items i ON i.id = cl.item_id
+     JOIN users u ON u.id = cl.claimant_id
+     ORDER BY cl.created_at DESC LIMIT 20"
+);
+
+$msg = '';
 
 // Handle claim status update
-$msg = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['claim_action'])) {
     $cid    = (int)$_POST['claim_id'];
     $status = sanitize($conn, $_POST['claim_status']);
+
+    // Fetch claim details before update (for notification)
+    $claimRow = $conn->query(
+        "SELECT cl.claimant_id, i.title AS item_title, i.id AS item_id
+         FROM claims cl JOIN items i ON i.id = cl.item_id WHERE cl.id = $cid LIMIT 1"
+    )->fetch_assoc();
+
     $conn->query("UPDATE claims SET status='$status' WHERE id=$cid");
-    if ($status === 'approved') {
-        $row = $conn->query("SELECT item_id FROM claims WHERE id=$cid")->fetch_assoc();
-        if ($row) $conn->query("UPDATE items SET status='claimed' WHERE id={$row['item_id']}");
+
+    if ($status === 'approved' && $claimRow) {
+        // Mark item as claimed
+        $conn->query("UPDATE items SET status='claimed' WHERE id={$claimRow['item_id']}");
+
+        // Notify the claimant
+        notifyUser(
+            $conn,
+            $claimRow['claimant_id'],
+            'Your claim request was approved!',
+            'Your claim for "' . $claimRow['item_title'] . '" has been approved. Please contact Student Services to arrange pickup.',
+            SITE_URL . '/item.php?id=' . $claimRow['item_id']
+        );
+
+        // Notify the item owner that their item was claimed
+        $ownerRow = $conn->query("SELECT user_id FROM items WHERE id={$claimRow['item_id']} LIMIT 1")->fetch_assoc();
+        if ($ownerRow && $ownerRow['user_id'] !== $claimRow['claimant_id']) {
+            notifyUser(
+                $conn,
+                $ownerRow['user_id'],
+                'A claim on your item was approved',
+                'A claim for "' . $claimRow['item_title'] . '" has been approved.',
+                SITE_URL . '/item.php?id=' . $claimRow['item_id']
+            );
+        }
+    } elseif ($status === 'rejected' && $claimRow) {
+        // Notify the claimant of rejection
+        notifyUser(
+            $conn,
+            $claimRow['claimant_id'],
+            'Your claim request was not approved',
+            'Your claim for "' . $claimRow['item_title'] . '" was declined. You may submit another claim or contact Student Services.',
+            SITE_URL . '/item.php?id=' . $claimRow['item_id']
+        );
     }
-    $msg = 'Claim status updated.';
+
     header('Location: ' . SITE_URL . '/admin/reports.php?msg=1');
     exit();
 }
 
-$totalPendingNav = $pendingClaims;
+$adminNotifCount = getAdminNotifCount($conn);
 $pageTitle = 'Reports & Claims';
 ?>
 <!DOCTYPE html><html lang="en"><head>
@@ -43,29 +88,43 @@ $pageTitle = 'Reports & Claims';
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="stylesheet" href="<?= SITE_URL ?>/css/style.css">
+<script>window.SITE_URL='<?= SITE_URL ?>';</script>
 </head><body>
+
 <div class="admin-topbar">
     <div class="brand">
         <div class="brand-icon" style="background:#1e293b;border:1px solid #334155;"><i class="fa-solid fa-shield-halved" style="color:#93c5fd;font-size:.9rem;"></i></div>
         SchoolFind <span style="color:#94a3b8;font-size:.85rem;font-weight:400;margin-left:6px;">/ Reports</span>
     </div>
     <div style="display:flex;align-items:center;gap:12px;">
+        <!-- Admin notification bell -->
+        <div style="position:relative;">
+            <a href="<?= SITE_URL ?>/admin/reports.php" class="btn-sm-icon" title="Admin Notifications" style="width:36px;height:36px;">
+                <i class="fa-regular fa-bell"></i>
+            </a>
+            <?php if ($adminNotifCount > 0): ?>
+            <span style="position:absolute;top:-4px;right:-4px;background:#dc2626;color:#fff;border-radius:99px;font-size:.62rem;font-weight:700;width:17px;height:17px;display:flex;align-items:center;justify-content:center;"><?= $adminNotifCount ?></span>
+            <?php endif; ?>
+        </div>
         <span style="font-size:.88rem;color:#64748b;"><i class="fa-solid fa-user-shield" style="margin-right:5px;color:#94a3b8;"></i><?= htmlspecialchars($_SESSION['admin_name']) ?></span>
         <a href="<?= SITE_URL ?>/admin/logout.php" class="btn-danger-custom" style="padding:6px 14px;font-size:.82rem;"><i class="fa-solid fa-right-from-bracket"></i>Sign Out</a>
     </div>
 </div>
+
 <div style="display:flex;">
     <nav class="sidebar admin-sidebar">
         <div class="sidebar-section-label">Navigation</div>
         <a href="<?= SITE_URL ?>/admin/dashboard.php" class="sidebar-link"><i class="fa-solid fa-gauge"></i>Dashboard</a>
-        <a href="<?= SITE_URL ?>/admin/items.php"     class="sidebar-link"><i class="fa-solid fa-boxes-stacked"></i>Items</a>
-        <a href="<?= SITE_URL ?>/admin/users.php"     class="sidebar-link"><i class="fa-solid fa-users"></i>Users</a>
-        <a href="<?= SITE_URL ?>/admin/reports.php"   class="sidebar-link active"><i class="fa-solid fa-chart-bar"></i>Reports
+        <a href="<?= SITE_URL ?>/admin/items.php"    class="sidebar-link"><i class="fa-solid fa-boxes-stacked"></i>Items</a>
+        <a href="<?= SITE_URL ?>/admin/users.php"    class="sidebar-link"><i class="fa-solid fa-users"></i>Users</a>
+        <a href="<?= SITE_URL ?>/admin/reports.php"  class="sidebar-link active"><i class="fa-solid fa-chart-bar"></i>Reports
             <?php if ($pendingClaims > 0): ?><span class="badge bg-danger"><?= $pendingClaims ?></span><?php endif; ?>
         </a>
+        <a href="<?= SITE_URL ?>/admin/settings.php" class="sidebar-link"><i class="fa-solid fa-gear"></i>Settings</a>
         <div class="sidebar-section-label" style="margin-top:16px;">Quick Links</div>
         <a href="<?= SITE_URL ?>/" class="sidebar-link" target="_blank"><i class="fa-solid fa-arrow-up-right-from-square"></i>View Site</a>
     </nav>
+
     <div class="page-with-sidebar">
         <div class="page-header">
             <h2>Reports &amp; Analytics</h2>
@@ -73,7 +132,7 @@ $pageTitle = 'Reports & Claims';
         </div>
 
         <?php if (isset($_GET['msg'])): ?>
-        <div class="alert-custom alert-success alert-auto-dismiss" style="margin-bottom:18px;"><i class="fa-solid fa-circle-check"></i><span>Claim status updated successfully.</span></div>
+        <div class="alert-custom alert-success alert-auto-dismiss" style="margin-bottom:18px;"><i class="fa-solid fa-circle-check"></i><span>Claim updated. The student has been notified.</span></div>
         <?php endif; ?>
 
         <!-- Summary Stats -->
@@ -107,7 +166,11 @@ $pageTitle = 'Reports & Claims';
                             <td style="font-size:.82rem;color:#64748b;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= $cl['message'] ? htmlspecialchars($cl['message']) : '<em style="color:#cbd5e1;">No message</em>' ?></td>
                             <td>
                                 <?php
-                                $cBadges = ['pending'=>'<span class="badge bg-warning text-dark">Pending</span>','approved'=>'<span class="badge bg-success">Approved</span>','rejected'=>'<span class="badge bg-danger">Rejected</span>'];
+                                $cBadges = [
+                                    'pending'  => '<span class="badge bg-warning text-dark">Pending</span>',
+                                    'approved' => '<span class="badge bg-success">Approved</span>',
+                                    'rejected' => '<span class="badge bg-danger">Rejected</span>',
+                                ];
                                 echo $cBadges[$cl['status']] ?? '';
                                 ?>
                             </td>
@@ -116,14 +179,18 @@ $pageTitle = 'Reports & Claims';
                                 <?php if ($cl['status'] === 'pending'): ?>
                                 <div style="display:flex;gap:5px;">
                                     <form method="POST" style="display:inline;">
-                                        <input type="hidden" name="claim_id" value="<?= $cl['id'] ?>">
+                                        <input type="hidden" name="claim_id"     value="<?= $cl['id'] ?>">
                                         <input type="hidden" name="claim_status" value="approved">
-                                        <button type="submit" name="claim_action" class="btn-sm-icon" title="Approve" style="color:#16a34a;border-color:#bbf7d0;"><i class="fa-solid fa-check"></i></button>
+                                        <button type="submit" name="claim_action" class="btn-sm-icon" title="Approve" style="color:#16a34a;border-color:#bbf7d0;">
+                                            <i class="fa-solid fa-check"></i>
+                                        </button>
                                     </form>
                                     <form method="POST" style="display:inline;">
-                                        <input type="hidden" name="claim_id" value="<?= $cl['id'] ?>">
+                                        <input type="hidden" name="claim_id"     value="<?= $cl['id'] ?>">
                                         <input type="hidden" name="claim_status" value="rejected">
-                                        <button type="submit" name="claim_action" class="btn-sm-icon red" title="Reject"><i class="fa-solid fa-xmark"></i></button>
+                                        <button type="submit" name="claim_action" class="btn-sm-icon red" title="Reject">
+                                            <i class="fa-solid fa-xmark"></i>
+                                        </button>
                                     </form>
                                 </div>
                                 <?php else: echo '—'; endif; ?>
@@ -158,5 +225,11 @@ $pageTitle = 'Reports & Claims';
         </div>
     </div>
 </div>
+
 <script src="<?= SITE_URL ?>/js/script.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (typeof startNotifPolling === 'function') startNotifPolling('admin');
+});
+</script>
 </body></html>

@@ -20,6 +20,9 @@
     <!-- Custom CSS -->
     <link rel="stylesheet" href="<?= SITE_URL ?>/css/style.css">
 
+    <!-- Expose SITE_URL to JavaScript for notification polling -->
+    <script>window.SITE_URL = '<?= SITE_URL ?>';</script>
+
     <?= isset($extraHead) ? $extraHead : '' ?>
 </head>
 <body>

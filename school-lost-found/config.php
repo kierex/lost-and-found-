@@ -17,7 +17,7 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
-// Create database connection
+// Database connection
 $conn = new mysqli(DB_HOST, DB_USER, DB_PASS, DB_NAME);
 
 if ($conn->connect_error) {
@@ -31,7 +31,10 @@ if ($conn->connect_error) {
 
 $conn->set_charset('utf8mb4');
 
-// Helper functions
+// -----------------------------------------------
+// Helper Functions
+// -----------------------------------------------
+
 function sanitize($conn, $data) {
     return $conn->real_escape_string(htmlspecialchars(strip_tags(trim($data))));
 }
@@ -50,8 +53,8 @@ function redirect($url) {
 }
 
 function timeAgo($datetime) {
-    $now = new DateTime();
-    $ago = new DateTime($datetime);
+    $now  = new DateTime();
+    $ago  = new DateTime($datetime);
     $diff = $now->diff($ago);
     if ($diff->d == 0 && $diff->h == 0 && $diff->i < 60) {
         return $diff->i == 0 ? 'Just now' : $diff->i . 'm ago';
@@ -73,4 +76,42 @@ function getStatusBadge($status) {
         'resolved' => '<span class="badge bg-info">Resolved</span>',
     ];
     return $badges[$status] ?? '<span class="badge bg-secondary">Unknown</span>';
+}
+
+/**
+ * Count unread notifications for a student user.
+ */
+function getUserNotifCount($conn, $uid) {
+    $uid = (int)$uid;
+    $res = $conn->query("SELECT COUNT(*) AS c FROM notifications WHERE user_id=$uid AND is_read=0");
+    return $res ? (int)$res->fetch_assoc()['c'] : 0;
+}
+
+/**
+ * Count unread admin_notifications (broadcast to all admins).
+ */
+function getAdminNotifCount($conn) {
+    $res = $conn->query("SELECT COUNT(*) AS c FROM admin_notifications WHERE is_read=0");
+    return $res ? (int)$res->fetch_assoc()['c'] : 0;
+}
+
+/**
+ * Insert a notification for a student user.
+ */
+function notifyUser($conn, $userId, $title, $message = '', $linkUrl = '') {
+    $userId  = (int)$userId;
+    $title   = $conn->real_escape_string($title);
+    $message = $conn->real_escape_string($message);
+    $linkUrl = $conn->real_escape_string($linkUrl);
+    $conn->query("INSERT INTO notifications (user_id, title, message, link_url) VALUES ($userId, '$title', '$message', '$linkUrl')");
+}
+
+/**
+ * Insert a broadcast notification for all admins.
+ */
+function notifyAdmin($conn, $title, $message = '', $linkUrl = '') {
+    $title   = $conn->real_escape_string($title);
+    $message = $conn->real_escape_string($message);
+    $linkUrl = $conn->real_escape_string($linkUrl);
+    $conn->query("INSERT INTO admin_notifications (title, message, link_url) VALUES ('$title', '$message', '$linkUrl')");
 }
